@@ -2,7 +2,7 @@ import { assignTechnician, updateJobStatus } from "@/app/jobs/actions";
 import { ActionForm } from "@/components/ui/action-form";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { formatCurrency, formatDateTime } from "@/lib/format";
-import type { Job, Technician } from "@/lib/jobs/queries";
+import { jobTotalCost, type Job, type Technician } from "@/lib/jobs/queries";
 import { availableTransitions, transitionLabel } from "@/lib/jobs/status";
 
 // Card shown on the office dispatch board.
@@ -16,6 +16,9 @@ export function JobCard({
   const canReassign = job.status === "new" || job.status === "assigned";
   const transitions = availableTransitions("office", job.status);
   const selectId = `technician-${job.id}`;
+  const hasCosts = job.job_costs.length > 0;
+  const totalCost = jobTotalCost(job);
+  const margin = job.price - totalCost;
 
   return (
     <article className="rounded-lg border border-line bg-surface p-4 shadow-sm">
@@ -39,6 +42,30 @@ export function JobCard({
           <dd className="font-medium">{formatCurrency(job.price)}</dd>
         </div>
       </dl>
+
+      {hasCosts && (
+        <dl className="mt-3 grid grid-cols-2 gap-2 rounded-md bg-surface-muted p-2 text-xs">
+          <div>
+            <dt className="text-muted">Cost</dt>
+            <dd className="font-medium">{formatCurrency(totalCost)}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">Margin</dt>
+            <dd
+              className={`font-medium ${margin < 0 ? "text-danger" : ""}`}
+            >
+              {formatCurrency(margin)}
+            </dd>
+          </div>
+        </dl>
+      )}
+
+      {job.customer_summary && (
+        <p className="mt-2 text-xs text-muted">
+          <span className="font-medium text-foreground">Report: </span>
+          {job.customer_summary}
+        </p>
+      )}
 
       <div className="mt-3 border-t border-line pt-3">
         {canReassign ? (

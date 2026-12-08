@@ -3,11 +3,15 @@
 // Security in the database decides which rows each signed-in user can see.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { reportCostLines } from "@/lib/field-notes/costs";
+import type { FieldReport } from "@/lib/field-notes/schema";
 import { JOB_STATUSES, type JobStatus } from "@/lib/jobs/status";
 
 const JOB_SELECT =
   "id, title, description, status, price, scheduled_at, created_at, " +
-  "customers(name, address), technician:profiles!technician_id(id, full_name)";
+  "customer_summary, customers(name, address), " +
+  "technician:profiles!technician_id(id, full_name), " +
+  "job_costs(quantity, unit_cost)";
 
 const jobSchema = z.object({
   id: z.string(),
@@ -17,12 +21,23 @@ const jobSchema = z.object({
   price: z.number(),
   scheduled_at: z.string().nullable(),
   created_at: z.string(),
+  customer_summary: z.string().nullable(),
   customers: z
     .object({ name: z.string(), address: z.string().nullable() })
     .nullable(),
   technician: z.object({ id: z.string(), full_name: z.string() }).nullable(),
+  job_costs: z.array(z.object({ quantity: z.number(), unit_cost: z.number() })),
 });
 export type Job = z.infer<typeof jobSchema>;
+
+// Total of the costs recorded for a job (parts and labor), in dollars.
+export function jobTotalCost(job: Pick<Job, "job_costs">): number {
+  const total = job.job_costs.reduce(
+    (sum, cost) => sum + cost.quantity * cost.unit_cost,
+    0,
+  );
+  return Math.round(total * 100) / 100;
+}
 
 const technicianSchema = z.object({ id: z.string(), full_name: z.string() });
 export type Technician = z.infer<typeof technicianSchema>;
@@ -159,4 +174,64 @@ export async function insertJob(
   });
 
   if (error) throw new Error(`Could not create the job: ${error.message}`);
+}
+
+const jobForNotesSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  status: z.enum(JOB_STATUSES),
+  field_notes: z.string().nullable(),
+  customer_summary: z.string().nullable(),
+  customers: z.object({ name: z.string() }).nullable(),
+  job_costs: z.array(
+    z.object({
+      kind: z.enum(["material", "labor", "other"]),
+      description: z.string(),
+      quantity: z.number(),
+      unit_cost: z.number(),
+    }),
+  ),
+});
+export type JobForNotes = z.infer<typeof jobForNotesSchema>;
+
+// A job with its saved report (if any). Null when the user cannot see it.
+export async function getJobForNotes(
+  supabase: SupabaseClient,
+  jobId: string,
+): Promise<JobForNotes | null> {
+  const { data, error } = await supabase
+    .from("jobs")
+    .select(
+      "id, title, status, field_notes, customer_summary, customers(name), " +
+        "job_costs(kind, description, quantity, unit_cost)",
+    )
+    .eq("id", jobId)
+    .maybeSingle();
+
+  if (error) throw new Error(`Could not read the job: ${error.message}`);
+  if (!data) return null;
+  return jobForNotesSchema.parse(data);
+}
+
+// Saves the notes, the customer summary and the cost lines in ONE database
+// transaction (the save_field_report function). Returns false when the job
+// already has a report, is in the wrong status, or is not visible to the user.
+export async function saveFieldReport(
+  supabase: SupabaseClient,
+  jobId: string,
+  notes: string,
+  report: FieldReport,
+): Promise<boolean> {
+  const { error } = await supabase.rpc("save_field_report", {
+    p_job_id: jobId,
+    p_notes: notes,
+    p_summary: report.customerSummary,
+    p_costs: reportCostLines(report),
+  });
+
+  if (error) {
+    if (error.message.includes("REPORT_NOT_ALLOWED")) return false;
+    throw new Error(`Could not save the report: ${error.message}`);
+  }
+  return true;
 }

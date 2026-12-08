@@ -1,7 +1,9 @@
+import Link from "next/link";
 import { updateJobStatus } from "@/app/jobs/actions";
 import { StatusBadge } from "@/components/jobs/status-badge";
 import { ActionForm } from "@/components/ui/action-form";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { REPORT_STATUSES } from "@/lib/field-notes/config";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { listJobs, type Job } from "@/lib/jobs/queries";
 import {
@@ -25,6 +27,8 @@ function mapsUrl(address: string) {
 
 function TechnicianJobCard({ job }: { job: Job }) {
   const transitions = availableTransitions("technician", job.status);
+  const hasReport = job.customer_summary !== null;
+  const canWriteReport = REPORT_STATUSES.includes(job.status);
 
   return (
     <article className="rounded-lg border border-line bg-surface p-4 shadow-sm">
@@ -61,6 +65,22 @@ function TechnicianJobCard({ job }: { job: Job }) {
           <dd className="font-medium">{formatCurrency(job.price)}</dd>
         </div>
       </dl>
+
+      {hasReport && (
+        <div className="mt-3 rounded-md bg-surface-muted p-3 text-sm">
+          <p className="text-xs font-medium text-muted">Report saved</p>
+          <p>{job.customer_summary}</p>
+        </div>
+      )}
+
+      {(hasReport || canWriteReport) && (
+        <Link
+          href={`/jobs/${job.id}/notes`}
+          className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-md border border-line bg-surface px-3 py-1.5 text-base font-medium hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          {hasReport ? "View report" : "Write field notes"}
+        </Link>
+      )}
 
       {transitions.length > 0 && (
         <div className="mt-4 space-y-2">
